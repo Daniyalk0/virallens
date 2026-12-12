@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
@@ -15,15 +15,44 @@ export default function DashboardNavbar() {
   const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const logoutErrorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  function dismissLogoutError() {
+    if (logoutErrorTimeoutRef.current !== null) {
+      clearTimeout(logoutErrorTimeoutRef.current);
+      logoutErrorTimeoutRef.current = null;
+    }
+    setLogoutError(null);
+  }
+
+  function showLogoutError(message: string) {
+    dismissLogoutError();
+    setLogoutError(message);
+    logoutErrorTimeoutRef.current = setTimeout(() => {
+      setLogoutError(null);
+      logoutErrorTimeoutRef.current = null;
+    }, 5000);
+  }
+
+  useEffect(
+    () => () => {
+      if (logoutErrorTimeoutRef.current !== null) {
+        clearTimeout(logoutErrorTimeoutRef.current);
+      }
+    },
+    [],
+  );
 
   async function handleLogout() {
     setIsLoggingOut(true);
-    setLogoutError(null);
+    dismissLogoutError();
 
     try {
       const { error } = await supabase.auth.signOut();
       if (error) {
-        setLogoutError(error.message);
+        showLogoutError(error.message);
         return;
       }
 
@@ -31,7 +60,7 @@ export default function DashboardNavbar() {
       router.refresh();
     } catch (error) {
       console.error("Failed to sign out:", error);
-      setLogoutError("Unable to log out. Please try again.");
+      showLogoutError("Unable to log out. Please try again.");
     } finally {
       setIsLoggingOut(false);
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
@@ -15,11 +15,41 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function dismissNotice() {
+    if (noticeTimeoutRef.current !== null) {
+      clearTimeout(noticeTimeoutRef.current);
+      noticeTimeoutRef.current = null;
+    }
+    setNotice(null);
+  }
+
+  function showNotice(nextNotice: Notice) {
+    dismissNotice();
+    setNotice(nextNotice);
+    noticeTimeoutRef.current = setTimeout(
+      () => {
+        setNotice(null);
+        noticeTimeoutRef.current = null;
+      },
+      nextNotice.type === "success" ? 3000 : 5000,
+    );
+  }
+
+  useEffect(
+    () => () => {
+      if (noticeTimeoutRef.current !== null) {
+        clearTimeout(noticeTimeoutRef.current);
+      }
+    },
+    [],
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
-    setNotice(null);
+    dismissNotice();
 
     try {
       const { data, error } =
@@ -28,12 +58,12 @@ export default function LoginPage() {
           : await supabase.auth.signUp({ email, password });
 
       if (error) {
-        setNotice({ type: "error", text: error.message });
+        showNotice({ type: "error", text: error.message });
         return;
       }
 
       if (mode === "signup" && !data.session) {
-        setNotice({
+        showNotice({
           type: "success",
           text: "Account created. Check your email for a confirmation link to finish signing up.",
         });
@@ -43,7 +73,7 @@ export default function LoginPage() {
       router.replace("/dashboard");
       router.refresh();
     } catch {
-      setNotice({
+      showNotice({
         type: "error",
         text: "Something went wrong. Please try again.",
       });
@@ -53,8 +83,12 @@ export default function LoginPage() {
   }
 
   function changeMode(nextMode: AuthMode) {
+    if (mode !== nextMode) {
+      setEmail("");
+      setPassword("");
+    }
     setMode(nextMode);
-    setNotice(null);
+    dismissNotice();
   }
 
   return (

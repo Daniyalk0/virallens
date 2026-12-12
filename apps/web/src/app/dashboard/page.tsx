@@ -90,6 +90,51 @@ export default function DashboardPage() {
   const replacementInputRef = useRef<HTMLInputElement | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
   const documentRequestIdRef = useRef(0);
+  const notificationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  function clearNotificationTimeout() {
+    if (notificationTimeoutRef.current !== null) {
+      clearTimeout(notificationTimeoutRef.current);
+      notificationTimeoutRef.current = null;
+    }
+  }
+
+  function dismissNotifications() {
+    clearNotificationTimeout();
+    setActionError(null);
+    setSuccessMessage(null);
+  }
+
+  function showActionError(message: string) {
+    clearNotificationTimeout();
+    setSuccessMessage(null);
+    setActionError(message);
+    notificationTimeoutRef.current = setTimeout(() => {
+      setActionError(null);
+      notificationTimeoutRef.current = null;
+    }, 5000);
+  }
+
+  function showSuccessMessage(message: string) {
+    clearNotificationTimeout();
+    setActionError(null);
+    setSuccessMessage(message);
+    notificationTimeoutRef.current = setTimeout(() => {
+      setSuccessMessage(null);
+      notificationTimeoutRef.current = null;
+    }, 3000);
+  }
+
+  useEffect(
+    () => () => {
+      if (notificationTimeoutRef.current !== null) {
+        clearTimeout(notificationTimeoutRef.current);
+      }
+    },
+    [],
+  );
 
   const fetchDocuments = useCallback(async (): Promise<ApiDocument[]> => {
     const response = await apiFetch("/api/documents");
@@ -175,12 +220,11 @@ export default function DashboardPage() {
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
-    setActionError(null);
-    setSuccessMessage(null);
+    dismissNotifications();
 
     if (file && !file.name.toLowerCase().endsWith(".pdf")) {
       setSelectedFile(null);
-      setActionError("Please choose a PDF file.");
+      showActionError("Please choose a PDF file.");
       event.target.value = "";
       return;
     }
@@ -190,13 +234,12 @@ export default function DashboardPage() {
 
   async function handleUpload() {
     if (!selectedFile) {
-      setActionError("Choose a PDF file to upload.");
+      showActionError("Choose a PDF file to upload.");
       return;
     }
 
     setIsUploading(true);
-    setActionError(null);
-    setSuccessMessage(null);
+    dismissNotifications();
 
     try {
       const formData = new FormData();
@@ -216,10 +259,10 @@ export default function DashboardPage() {
 
       const userId = activeUserIdRef.current;
       if (userId && await loadDocuments(userId)) {
-        setSuccessMessage("Your document was uploaded successfully.");
+        showSuccessMessage("Your document was uploaded successfully.");
       }
     } catch (error) {
-      setActionError(getErrorMessage(error));
+      showActionError(getErrorMessage(error));
     } finally {
       setIsUploading(false);
     }
@@ -227,8 +270,7 @@ export default function DashboardPage() {
 
   function openReplacePicker(document: ApiDocument) {
     setReplacementTargetId(document.id);
-    setActionError(null);
-    setSuccessMessage(null);
+    dismissNotifications();
 
     if (replacementInputRef.current) {
       replacementInputRef.current.value = "";
@@ -249,14 +291,13 @@ export default function DashboardPage() {
     }
 
     if (!file.name.toLowerCase().endsWith(".pdf")) {
-      setActionError("Please choose a PDF file to replace this document.");
+      showActionError("Please choose a PDF file to replace this document.");
       input.value = "";
       return;
     }
 
     setReplacingId(documentId);
-    setActionError(null);
-    setSuccessMessage(null);
+    dismissNotifications();
 
     try {
       const formData = new FormData();
@@ -271,10 +312,10 @@ export default function DashboardPage() {
 
       const userId = activeUserIdRef.current;
       if (userId && await loadDocuments(userId)) {
-        setSuccessMessage("Document replaced successfully.");
+        showSuccessMessage("Document replaced successfully.");
       }
     } catch (error) {
-      setActionError(getErrorMessage(error));
+      showActionError(getErrorMessage(error));
     } finally {
       setReplacingId(null);
       input.value = "";
@@ -290,8 +331,7 @@ export default function DashboardPage() {
     }
 
     setDeletingId(document.id);
-    setActionError(null);
-    setSuccessMessage(null);
+    dismissNotifications();
 
     try {
       await apiFetch(`/api/documents/${encodeURIComponent(document.id)}`, {
@@ -300,10 +340,10 @@ export default function DashboardPage() {
 
       const userId = activeUserIdRef.current;
       if (userId && await loadDocuments(userId)) {
-        setSuccessMessage("Document deleted.");
+        showSuccessMessage("Document deleted.");
       }
     } catch (error) {
-      setActionError(getErrorMessage(error));
+      showActionError(getErrorMessage(error));
     } finally {
       setDeletingId(null);
     }

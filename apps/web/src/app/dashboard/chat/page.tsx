@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -282,6 +283,33 @@ export default function ChatPage() {
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const sendErrorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function dismissSendError() {
+    if (sendErrorTimeoutRef.current !== null) {
+      clearTimeout(sendErrorTimeoutRef.current);
+      sendErrorTimeoutRef.current = null;
+    }
+    setSendError(null);
+  }
+
+  function showSendError(message: string) {
+    dismissSendError();
+    setSendError(message);
+    sendErrorTimeoutRef.current = setTimeout(() => {
+      setSendError(null);
+      sendErrorTimeoutRef.current = null;
+    }, 5000);
+  }
+
+  useEffect(
+    () => () => {
+      if (sendErrorTimeoutRef.current !== null) {
+        clearTimeout(sendErrorTimeoutRef.current);
+      }
+    },
+    [],
+  );
 
   const loadWorkspace = useCallback(async () => {
     setIsLoading(true);
@@ -431,7 +459,7 @@ export default function ChatPage() {
     }
 
     setIsSending(true);
-    setSendError(null);
+    dismissSendError();
 
     try {
       const response = await apiFetch(
@@ -470,7 +498,7 @@ export default function ChatPage() {
       setQuestion("");
       await refreshConversations();
     } catch (error) {
-      setSendError(getErrorMessage(error));
+      showSendError(getErrorMessage(error));
     } finally {
       setIsSending(false);
     }
