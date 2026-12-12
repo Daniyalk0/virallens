@@ -17,6 +17,37 @@ import { retrieveRelevantChunks } from "./services/retrieval.js";
 
 const app = express();
 
+function serializeError(error: unknown, seen = new WeakSet<object>()): unknown {
+  if (!(error instanceof Error)) {
+    return error;
+  }
+
+  if (seen.has(error)) {
+    return { name: error.name, message: error.message };
+  }
+
+  seen.add(error);
+
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    ...(error.cause === undefined
+      ? {}
+      : { cause: serializeError(error.cause, seen) }),
+  };
+}
+
+function logServerError(event: string, error: unknown) {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      event,
+      error: serializeError(error),
+    }),
+  );
+}
+
 app.use(helmet());
 app.use(
   cors({
@@ -218,7 +249,8 @@ app.post(
     let pages;
     try {
       pages = await extractPdfPages(file.buffer);
-    } catch {
+    } catch (error) {
+      logServerError("documents.upload.pdf_extraction_failed", error);
       return res
         .status(400)
         .json({ error: "The uploaded file is not a valid PDF" });
@@ -387,11 +419,7 @@ app.post("/api/documents", requireAuth, uploadPdf, async (req, res) => {
       embeddings.push(await generateEmbedding(chunk.content));
     }
   } catch (error) {
-    console.error(
-      "PDF embedding failed:",
-      error instanceof Error ? error.message : "Unknown error",
-    );
-
+    logServerError("documents.upload.embedding_failed", error);
     return res.status(500).json({ error: "Failed to process the PDF" });
   }
 
@@ -414,7 +442,7 @@ app.post("/api/documents", requireAuth, uploadPdf, async (req, res) => {
     );
 
     if (storageError) {
-      throw new Error("Storage upload failed");
+      throw storageError;
     }
     storageUploaded = true;
 
@@ -468,7 +496,11 @@ app.post("/api/documents", requireAuth, uploadPdf, async (req, res) => {
       );
       await client.query("COMMIT");
     } catch (error) {
-      await client.query("ROLLBACK");
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        logServerError("documents.upload.rollback_failed", rollbackError);
+      }
       throw error;
     } finally {
       client.release();
@@ -481,19 +513,17 @@ app.post("/api/documents", requireAuth, uploadPdf, async (req, res) => {
       pageCount: pages.length,
       chunkCount: chunks.length,
     });
-  } catch {
+  } catch (error) {
+    logServerError("documents.upload.failed", error);
+
     if (storageUploaded) {
       try {
         const { error: cleanupError } = await storage.remove([storagePath]);
         if (cleanupError) {
-          console.error(
-            "Failed to remove uploaded document after processing failure",
-          );
+          logServerError("documents.upload.storage_cleanup_failed", cleanupError);
         }
-      } catch {
-        console.error(
-          "Failed to remove uploaded document after processing failure",
-        );
+      } catch (cleanupError) {
+        logServerError("documents.upload.storage_cleanup_failed", cleanupError);
       }
     }
 
@@ -791,7 +821,7 @@ app.use(
       return res.status(400).json({ error: "Only PDF files are allowed" });
     }
 
-    console.error("Unhandled API request error");
+    logServerError("api.unhandled_request", error);
     return res.status(500).json({ error: "Internal server error" });
   },
 );

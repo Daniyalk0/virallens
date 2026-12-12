@@ -39,6 +39,7 @@ export async function extractPdfPages(buffer: Buffer): Promise<PdfPage[]> {
             return item.str + (item.hasEOL ? "\n" : " ");
           })
           .join("")
+          .replace(/\u0000/g, "")
           .trim();
 
         pages.push({ pageNumber, text });
